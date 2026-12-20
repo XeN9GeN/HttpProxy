@@ -38,3 +38,17 @@ run: $(TARGET)
 debug:
 	$(MAKE) clean
 	$(MAKE) CFLAGS="-std=c11 -Wall -Wextra -O0 -g3" all
+
+rebuild:
+	$(MAKE) clean
+	$(MAKE) all
+
+clean:
+	rm -rf $(BUILD_DIR)
+
+help:
+	@echo "make         - build"
+	@echo "make run     - run proxy"
+	@echo "make debug   - debug build"
+	@echo "make rebuild - clean and rebuild"
+	@echo "make clean   - remove build files"
