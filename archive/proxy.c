@@ -4,7 +4,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <errno.h>
 #include <signal.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -12,28 +11,27 @@
 #include <netdb.h>
 #include <pthread.h>
 
-#define LISTEN_BACKLOG              16
-#define BUF_SIZE                    4096
-#define DEFAULT_PORT                80
-#define EXIT_USAGE_CODE             2
-#define DEFAULT_PROTOCOL            0
-#define ERROR                       (-1)
-#define OK                          0
-#define NO_SOCKET_FLAGS             0
-#define MIN_PORT                    1
-#define MAX_PORT                    65535
-#define DEFAULT_HTTP_PORT           80
-#define SOCK_OPT_ON                 1
-#define MEMSET_ZERO_BYTE            0
-#define STR_CMP_EQUAL               0
+#define LISTEN_BACKLOG      16
+#define BUF_SIZE            4096
+#define DEFAULT_PORT        80
+#define DEFAULT_HTTP_PORT   80
+#define EXIT_USAGE_CODE     2
+#define MIN_PORT            1
+#define MAX_PORT            65535
 
-#define HOST_FIELD_SIZE             256
-#define PATH_FIELD_SIZE             2048
-#define METHOD_FIELD_SIZE           16
-#define VERSION_FIELD_SIZE          16
+#define DEFAULT_PROTOCOL    0
+#define NO_SOCKET_FLAGS     0
+#define ERROR               (-1)
+#define OK                  0
+#define STR_CMP_EQUAL       0
+
+#define HOST_FIELD_SIZE     256
+#define PATH_FIELD_SIZE     2048
+#define METHOD_FIELD_SIZE   16
+#define VERSION_FIELD_SIZE  16
 
 
-typedef struct{
+typedef struct {
     int port;
 } config_t;
 
@@ -46,38 +44,38 @@ typedef struct {
 } http_request_t;
 
 
-
-static void parce_args(int argc, char **argv, config_t *cfg){
+static void parse_args(int argc, char **argv, config_t *cfg)
+{
     cfg->port = DEFAULT_PORT;
 
-    for(int i=1;i<argc;i++){
+    for (int i = 1; i < argc; i++) {
         int cmp_result = strcmp(argv[i], "--port");
 
-        if(cmp_result == 0 && i+1<argc){
+        if (cmp_result == 0 && i + 1 < argc) {
             cfg->port = atoi(argv[++i]);
-        }
-        else{
+        } else {
             fprintf(stderr, "usage: %s [--port N]\n", argv[0]);
             exit(EXIT_USAGE_CODE);
         }
     }
 
-    if(cfg->port < 1 || cfg->port>65535){
+    if (cfg->port < 1 || cfg->port > 65535) {
         fprintf(stderr, "invalid port: %d\n", cfg->port);
         exit(EXIT_USAGE_CODE);
     }
 }
 
-static int make_listen_socket(int port){
+static int make_listen_socket(int port)
+{
     int fd = socket(AF_INET, SOCK_STREAM, DEFAULT_PROTOCOL);
-    if(fd == ERROR){
+    if (fd == ERROR) {
         perror("socket");
         return ERROR;
     }
 
     int yes = 1;
-    int sockopt_rc = setsockopt(fd, SOL_SOCKET,SO_REUSEADDR, &yes, sizeof(yes));
-    if (sockopt_rc == ERROR){
+    int sockopt_rc = setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+    if (sockopt_rc == ERROR) {
         perror("setsockopt");
         close(fd);
         return ERROR;
@@ -90,22 +88,24 @@ static int make_listen_socket(int port){
     addr.sin_port = htons((uint16_t)port);
 
     int bind_rc = bind(fd, (struct sockaddr *)&addr, sizeof(addr));
-    if(bind_rc == ERROR){
+    if (bind_rc == ERROR) {
         perror("bind");
         close(fd);
         return ERROR;
     }
 
     int listen_rc = listen(fd, LISTEN_BACKLOG);
-    if(listen_rc == ERROR){
+    if (listen_rc == ERROR) {
         perror("listen");
         close(fd);
         return ERROR;
     }
+
     return fd;
 }
 
-static int accept_one(int listen_fd) {
+static int accept_one_connection(int listen_fd)
+{
     struct sockaddr_in peer;
     socklen_t peer_len = sizeof(peer);
 
@@ -119,18 +119,19 @@ static int accept_one(int listen_fd) {
     inet_ntop(AF_INET, &peer.sin_addr, ip, sizeof(ip));
     fprintf(stderr, "[stage2] connection from %s:%u\n",
             ip, (unsigned)ntohs(peer.sin_port));
-            
+
     return client_fd;
 }
 
-static ssize_t read_until_head_end(int client_fd, char *buf, size_t buf_cap) {
+static ssize_t read_until_head_end(int client_fd, char *buf, size_t buf_cap)
+{
     size_t used = 0;
 
     while (used < buf_cap - 1) {
         ssize_t n = recv(client_fd, buf + used, buf_cap - used - 1, NO_SOCKET_FLAGS);
-        if (n == ERROR) { 
-            perror("recv"); 
-            return ERROR; 
+        if (n == ERROR) {
+            perror("recv");
+            return ERROR;
         }
         if (n == 0) {
             break;
@@ -145,12 +146,14 @@ static ssize_t read_until_head_end(int client_fd, char *buf, size_t buf_cap) {
             return head_len;
         }
     }
+
     return (ssize_t)used;
 }
 
-static int parse_absolute_uri(const char *uri, http_request_t *req) {
+static int parse_absolute_uri(const char *uri, http_request_t *req)
+{
     int prefix_cmp = strncmp(uri, "http://", 7);
-    if(prefix_cmp != 0){
+    if (prefix_cmp != 0) {
         return ERROR;
     }
 
@@ -180,8 +183,7 @@ static int parse_absolute_uri(const char *uri, http_request_t *req) {
         if (req->port < MIN_PORT || req->port > MAX_PORT) {
             return ERROR;
         }
-    } 
-    else {
+    } else {
         req->port = DEFAULT_HTTP_PORT;
     }
 
@@ -198,15 +200,15 @@ static int parse_absolute_uri(const char *uri, http_request_t *req) {
             return ERROR;
         }
         strcpy(req->path, path_start);
-    } 
-    else {
+    } else {
         strcpy(req->path, "/");
     }
 
     return OK;
 }
 
-static int parse_request_line(const char *line, http_request_t *req) {
+static int parse_request_line(const char *line, http_request_t *req)
+{
     char work[BUF_SIZE];
     if (strlen(line) >= sizeof(work)) {
         return ERROR;
@@ -229,7 +231,7 @@ static int parse_request_line(const char *line, http_request_t *req) {
 
     char *version = sp2 + 1;
 
-    if (strlen(method) == 0 || strlen(method)  >= sizeof(req->method)) {
+    if (strlen(method) == 0 || strlen(method) >= sizeof(req->method)) {
         return ERROR;
     }
     if (strlen(uri) == 0) {
@@ -244,7 +246,7 @@ static int parse_request_line(const char *line, http_request_t *req) {
         return ERROR;
     }
 
-    strcpy(req->method,  method);
+    strcpy(req->method, method);
     strcpy(req->version, version);
 
     int uri_rc = parse_absolute_uri(uri, req);
@@ -255,8 +257,8 @@ static int parse_request_line(const char *line, http_request_t *req) {
     return OK;
 }
 
-
-static int read_request_head(int client_fd, http_request_t *req) {
+static int read_request_head(int client_fd, http_request_t *req)
+{
     char buf[BUF_SIZE];
 
     ssize_t head_len = read_until_head_end(client_fd, buf, sizeof(buf));
@@ -266,7 +268,7 @@ static int read_request_head(int client_fd, http_request_t *req) {
     if (head_len == 0) {
         return ERROR;
     }
-    
+
     fprintf(stderr, "[stage2] raw head (%zd bytes):\n%s\n---\n", head_len, buf);
 
     char *line_end = strstr(buf, "\r\n");
@@ -283,15 +285,16 @@ static int read_request_head(int client_fd, http_request_t *req) {
     return OK;
 }
 
-static int send_all(int client_fd, const char *data, size_t len) {
+static int send_all(int client_fd, const char *data, size_t len)
+{
     size_t sent_total = 0;
     while (sent_total < len) {
-        ssize_t sent = send(client_fd, data + sent_total, len - sent_total, NO_SOCKET_FLAGS);
-        if (sent == ERROR) { 
-            perror("send"); 
-            return ERROR; 
+        ssize_t sent = send(client_fd, data + sent_total,
+                            len - sent_total, NO_SOCKET_FLAGS);
+        if (sent == ERROR) {
+            perror("send");
+            return ERROR;
         }
-        
         if (sent == 0) {
             return ERROR;
         }
@@ -300,7 +303,8 @@ static int send_all(int client_fd, const char *data, size_t len) {
     return OK;
 }
 
-static int send_status_body(int client_fd, const char *status_line, const char *body) {
+static int send_status_body(int client_fd, const char *status_line, const char *body)
+{
     char resp[BUF_SIZE];
     int len = snprintf(resp, sizeof(resp),
         "%s\r\n"
@@ -326,31 +330,33 @@ static int send_status_body(int client_fd, const char *status_line, const char *
     return OK;
 }
 
-
-static int send_400(int client_fd) {
+static int send_400(int client_fd)
+{
     return send_status_body(client_fd,
         "HTTP/1.0 400 Bad Request",
         "Bad request\n");
 }
-static int send_502(int client_fd) {
+
+static int send_502(int client_fd)
+{
     return send_status_body(client_fd,
         "HTTP/1.0 502 Bad Gateway",
         "Bad gateway\n");
 }
 
-
-static int connect_to_upstream(const char* host, int port){
+static int connect_to_upstream(const char *host, int port)
+{
     struct addrinfo hints;
-    struct addrinfo *res =NULL;
+    struct addrinfo *res = NULL;
     char port_str[16];
 
-    memset(&hints, 0 , sizeof(hints));
+    memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
 
-    snprintf(port_str, sizeof(port_str), "%d",port);
+    snprintf(port_str, sizeof(port_str), "%d", port);
 
-    int gai_rc = getaddrinfo(host,port_str,&hints,&res);
+    int gai_rc = getaddrinfo(host, port_str, &hints, &res);
     if (gai_rc != 0) {
         fprintf(stderr, "getaddrinfo(%s): %s\n", host, gai_strerror(gai_rc));
         return ERROR;
@@ -375,9 +381,8 @@ static int connect_to_upstream(const char* host, int port){
     return upstream_fd;
 }
 
-
-
-static int build_upstream_request(const http_request_t *req, char *buf, size_t cap) {
+static int build_upstream_request(const http_request_t *req, char *buf, size_t cap)
+{
     int len = snprintf(buf, cap,
         "%s %s HTTP/1.0\r\n"
         "Host: %s\r\n"
@@ -393,8 +398,7 @@ static int build_upstream_request(const http_request_t *req, char *buf, size_t c
     return len;
 }
 
-
-static int relay_response(int upstream_fd, int client_fd) {
+static int relay_response(int upstream_fd, int client_fd){
     char buf[BUF_SIZE];
 
     while (1) {
@@ -414,7 +418,8 @@ static int relay_response(int upstream_fd, int client_fd) {
     }
 }
 
-static int forward_to_upstream(int client_fd, const http_request_t *req) {
+static int forward_to_upstream(int client_fd, const http_request_t *req)
+{
     int upstream_fd = connect_to_upstream(req->host, req->port);
     if (upstream_fd == ERROR) {
         return ERROR;
@@ -442,8 +447,8 @@ static int forward_to_upstream(int client_fd, const http_request_t *req) {
     return relay_rc;
 }
 
-
-static void handle_client(int client_fd) {
+static void handle_client(int client_fd)
+{
     http_request_t req;
     memset(&req, 0, sizeof(req));
 
@@ -454,7 +459,7 @@ static void handle_client(int client_fd) {
         if (send_rc == ERROR) {
             fprintf(stderr, "[stage2] failed to send 400\n");
         }
-        
+
         close(client_fd);
         return;
     }
@@ -473,7 +478,8 @@ static void handle_client(int client_fd) {
     close(client_fd);
 }
 
-static void *client_thread(void *arg){
+static void *client_thread(void *arg)
+{
     int client_fd = (int)(intptr_t)arg;
 
     fprintf(stderr, "[stage4] thread start fd=%d\n", client_fd);
@@ -484,9 +490,10 @@ static void *client_thread(void *arg){
     return NULL;
 }
 
-int main(int argc, char **argv) {
+int main(int argc, char **argv)
+{
     config_t cfg;
-    parce_args(argc, argv, &cfg);
+    parse_args(argc, argv, &cfg);
 
     signal(SIGPIPE, SIG_IGN);
 
@@ -497,8 +504,8 @@ int main(int argc, char **argv) {
 
     fprintf(stderr, "[stage4] listening on port %d\n", cfg.port);
 
-    while(1){
-        int client_fd = accept_one(listen_fd);
+    while (1) {
+        int client_fd = accept_one_connection(listen_fd);
         if (client_fd == ERROR) {
             fprintf(stderr, "accept failed\n");
             continue;
@@ -517,7 +524,7 @@ int main(int argc, char **argv) {
             fprintf(stderr, "[stage4] pthread_detach: %s\n", strerror(detach_rc));
         }
     }
-    
+
     close(listen_fd);
     return EXIT_SUCCESS;
 }
