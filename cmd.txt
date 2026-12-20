@@ -1,7 +1,7 @@
 gcc -Wall -Wextra -O2 -pthread server.c http_parse.c proxy_core.c -o proxy
-
-
 ./proxy --port 8080
+То, что выше ненужно, просто "make"
+
 
 curl -x http://127.0.0.1:8080 http://example.com/
 curl -x http://127.0.0.1:8080 -d 'a=1' http://httpbin.org/post

@@ -1,6 +1,6 @@
 #include "server.h"
 #include "proxy_core.h"
-
+#include <assert.h>
 
 void parse_args(int argc, char **argv, config_t *cfg){
     cfg->port = DEFAULT_PORT;
@@ -74,7 +74,9 @@ int accept_one_connection(int listen_fd){
     }
 
     char ip[INET_ADDRSTRLEN];
-    inet_ntop(AF_INET, &peer.sin_addr, ip, sizeof(ip));
+    const char *ip_res = inet_ntop(AF_INET, &peer.sin_addr, ip, sizeof(ip));
+    //AF_INET и sizeof(ip) == INET_ADDRSTRLEN фиксированы,поэтому inet_ntop не может вернуть NULL (EAFNOSUPPORT/ENOSPC исключены)
+    assert(ip_res != NULL);
     fprintf(stderr, "connection from %s:%u\n",ip, (unsigned)ntohs(peer.sin_port));
 
     return client_fd;
